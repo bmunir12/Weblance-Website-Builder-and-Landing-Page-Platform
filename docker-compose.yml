@@ -1,0 +1,127 @@
+# ---------------------------------------------------------------------------
+# Weblance - local / single-host production stack
+#
+#   cp .env.example .env   # then fill in AUTH_SECRET, APP_ENCRYPTION_KEY, SEED_ADMIN_PASSWORD
+#   docker compose up --build -d
+#   docker compose ps      # wait for migrate to exit 0 and web to become healthy
+#
+# Services:
+#   postgres - PostgreSQL 16 with a persistent volume and pg_isready health check
+#   migrate  - one-off job: applies Prisma migrations, then runs the idempotent seed
+#   web      - Next.js standalone server (port 3000) with a /api/health health check
+#   worker   - background job worker for the database-backed queue (email delivery, etc.)
+# ---------------------------------------------------------------------------
+x-app-env: &app-env
+  NODE_ENV: production
+  DATABASE_URL: postgresql://postgres:${POSTGRES_PASSWORD:-postgres}@postgres:5432/weblance?schema=public
+  APP_URL: ${APP_URL:-http://localhost:3000}
+  PLATFORM_DOMAIN: ${PLATFORM_DOMAIN:-weblance.app}
+  AUTH_SECRET: ${AUTH_SECRET:?Set AUTH_SECRET (at least 32 characters) in .env or the shell}
+  APP_ENCRYPTION_KEY: ${APP_ENCRYPTION_KEY:?Set APP_ENCRYPTION_KEY (64 hex characters) in .env or the shell}
+  MAIL_TRANSPORT: ${MAIL_TRANSPORT:-local}
+  STORAGE_DRIVER: ${STORAGE_DRIVER:-local}
+  STORAGE_LOCAL_DIR: /app/storage
+  JOB_QUEUE_DRIVER: ${JOB_QUEUE_DRIVER:-database}
+  # Seed credentials only matter for the migrate job; never leave the default in production.
+  SEED_ADMIN_EMAIL: ${SEED_ADMIN_EMAIL:-admin@weblance.io}
+  SEED_ADMIN_PASSWORD: ${SEED_ADMIN_PASSWORD:-}
+  SEED_ADMIN_NAME: ${SEED_ADMIN_NAME:-Weblance Admin}
+  OAUTH_GOOGLE_CLIENT_ID: ${OAUTH_GOOGLE_CLIENT_ID:-}
+  OAUTH_GOOGLE_CLIENT_SECRET: ${OAUTH_GOOGLE_CLIENT_SECRET:-}
+  OAUTH_MICROSOFT_CLIENT_ID: ${OAUTH_MICROSOFT_CLIENT_ID:-}
+  OAUTH_MICROSOFT_CLIENT_SECRET: ${OAUTH_MICROSOFT_CLIENT_SECRET:-}
+  OAUTH_MICROSOFT_TENANT: ${OAUTH_MICROSOFT_TENANT:-common}
+  OAUTH_ALLOW_MOCK: ${OAUTH_ALLOW_MOCK:-false}
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+      POSTGRES_DB: weblance
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    ports:
+      # Bound to loopback so the database is reachable for debugging but never exposed publicly.
+      - "127.0.0.1:5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d weblance"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 10s
+
+  migrate:
+    build:
+      context: .
+      target: builder
+    command:
+      - sh
+      - -c
+      - node node_modules/prisma/build/index.js migrate deploy && node node_modules/tsx/dist/cli.mjs prisma/seed.ts
+    environment: *app-env
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
+
+  web:
+    build:
+      context: .
+      target: runner
+    restart: unless-stopped
+    environment: *app-env
+    ports:
+      - "${WEB_PORT:-3000}:3000"
+    volumes:
+      - storage_data:/app/storage
+    depends_on:
+      postgres:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:3000/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))",
+        ]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+
+  worker:
+    build:
+      context: .
+      target: builder
+    command: node node_modules/tsx/dist/cli.mjs scripts/worker.ts
+    restart: unless-stopped
+    environment: *app-env
+    volumes:
+      - storage_data:/app/storage
+    depends_on:
+      postgres:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "const {PrismaClient}=require('@prisma/client');const db=new PrismaClient();db.$queryRaw`SELECT 1`.then(()=>process.exit(0)).catch(()=>process.exit(1)).finally(()=>db.$disconnect())",
+        ]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 15s
+
+volumes:
+  postgres_data:
+  storage_data:

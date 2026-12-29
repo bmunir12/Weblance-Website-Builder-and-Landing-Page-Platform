@@ -1,0 +1,31 @@
+# Dependencies and build output are recreated inside the image.
+node_modules
+.next
+out
+build
+dist
+coverage
+tsconfig.tsbuildinfo
+next-env.d.ts
+
+# Local data, generated assets and test artefacts
+.data
+storage
+test-results
+playwright-report
+blob-report
+
+# Never send local secrets into the build context.
+.env
+.env.local
+.env.*.local
+
+# Not needed to build or run the application.
+.git
+.github
+.vscode
+.idea
+*.log
+tests
+playwright.config.ts
+vitest.config.ts

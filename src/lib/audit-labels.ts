@@ -1,0 +1,40 @@
+/** Human-readable labels for audit actions (shared by server and client code). */
+export const ACTION_LABELS: Record<string, string> = {
+  'auth.registered': 'Account registered',
+  'auth.email_verified': 'Email verified',
+  'auth.login': 'Signed in',
+  'auth.logout': 'Signed out',
+  'auth.login_failed': 'Failed sign-in attempt',
+  'auth.password_reset_requested': 'Password reset requested',
+  'auth.password_reset': 'Password reset completed',
+  'auth.password_changed': 'Password changed',
+  'auth.two_factor_enabled': 'Two-factor authentication enabled',
+  'auth.two_factor_disabled': 'Two-factor authentication disabled',
+  'auth.session_revoked': 'Session revoked',
+  'auth.sessions_revoked': 'Other sessions revoked',
+  'user.profile_updated': 'Profile updated',
+  'user.avatar_updated': 'Profile picture updated',
+  'user.account_deleted': 'Account deleted',
+  'organization.created': 'Organization created',
+  'organization.updated': 'Organization updated',
+  'organization.deleted': 'Organization deleted',
+  'organization.ownership_transferred': 'Ownership transferred',
+  'invitation.created': 'Invitation sent',
+  'invitation.accepted': 'Invitation accepted',
+  'invitation.cancelled': 'Invitation cancelled',
+  'member.role_changed': 'Member role changed',
+  'member.removed': 'Member removed',
+  'member.left': 'Member left the organization',
+  'workspace.created': 'Workspace created',
+  'workspace.updated': 'Workspace updated',
+  'workspace.deleted': 'Workspace deleted',
+  'workspace.member_added': 'Workspace member added',
+  'workspace.member_role_changed': 'Workspace role changed',
+  'workspace.member_removed': 'Workspace member removed',
+  'admin.user_suspended': 'User suspended',
+  'admin.user_activated': 'User activated',
+};
+
+export function auditActionLabel(action: string): string {
+  return ACTION_LABELS[action] ?? action.replace(/[._]/g, ' ');
+}
